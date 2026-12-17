@@ -10,7 +10,6 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.0/ref/settings/
 """
 
-import datetime
 import os
 from pathlib import Path
 
@@ -154,14 +153,13 @@ REST_FRAMEWORK = {
         'rest_framework.permissions.IsAuthenticated',
     ],
     'DEFAULT_AUTHENTICATION_CLASSES': [
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        # Session cookies, with CSRF checks on unsafe methods.
+        'server.authentication.SessionAuthentication',
     ],
 }
 
-SIMPLE_JWT = {
-    'ACCESS_TOKEN_LIFETIME': datetime.timedelta(days=1),
-    'REFRESH_TOKEN_LIFETIME': datetime.timedelta(days=1),
-}
-
-# AUTH_PROFILE_MODULE = 'users.MyUser'
-# AUTH_USER_MODEL = 'users.MyUser'
+# The SvelteKit server holds these cookies for the browser and passes them on
+# (see client/src/hooks.server.js). They are also the admin's own cookies.
+SESSION_COOKIE_AGE = 60 * 60 * 24 * 14  # 2 weeks; keep in step with the client's cookie maxAge
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG

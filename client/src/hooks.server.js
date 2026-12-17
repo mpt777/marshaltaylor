@@ -1,75 +1,63 @@
-import { papi } from '$utils/api';
-import { getUser } from '$utils/auth';
-import { redirect } from '@sveltejs/kit'
+import { DJANGO_ORIGIN } from '$utils/api';
+import { clearLogin, djangoCookieHeader, DJANGO_COOKIES, getUser, setDjangoCookie } from '$utils/auth';
+import { addMessage, Message } from '$scripts/message';
+import { redirect } from '@sveltejs/kit';
 
 export async function handle({ event, resolve }) {
-      // get cookies from browser
-      // todo, get user from cookies
-      //event.locals.user = await getUserInformation(event.cookies.get('sessionid'));
-      event.locals.user = getUser(event.cookies);
+  event.locals.user = getUser(event.cookies);
 
-      // if (!event.locals.user) {
-      //   const authToken = event.cookies.get('Authorization')
-        
-      //   if (authToken) {
-      //     // get user from endpoint
-      //     try{
-      //       const response = await papi(event.fetch, "auth/current");
-      //       const user = await response.json()
-      //       if (user) {
-      //         console.log(event.locals.user, "overwrite")
-      //         event.locals.user = user
-      //       }
-      //     } catch {
-      //       console.log("here")
-      //     }
-      //   }
-      // }
-
-      if (event.url.pathname.startsWith("/profile")) {
-        if (!event.locals.user){
-          throw redirect(303, "/")
-        }
-      }
-      if (event.url.pathname.startsWith("/admin")) {
-        if (!event.locals.user){
-          throw redirect(303, "/")
-        }
-      }
-
-      // console.log('Server Hook:', event.url.href);
-      // console.log("href", event.url.pathname)
-
-      // if (event.url.pathname.startsWith('/private')) {
-      //   return await event.fetch(`${event.url.href.replace("/private", "/api")}`);
-      // }
-
-      // if (!event.locals.obj && event.url.pathname.startsWith('/api')) {
-      //   try {
-      //     const objResp = await event.fetch('/api/endpoint');
-      //     if (!objResp.ok) throw objResp;
-      //     event.locals.obj = await objResp.json();
-      //   } catch {
-      //     event.locals.obj = null;
-      //   }
-      // }
-  
-    return await resolve(event)
+  if (event.url.pathname.startsWith("/profile") && !event.locals.user) {
+    throw redirect(303, "/");
   }
 
-export async function handleFetch({ request, fetch, event }) {
-
-    request.headers.set('Authorization', `${event.cookies.get('Authorization')}`);
-    let x = await fetch(request);
-    return x;
+  return await resolve(event);
 }
 
-// export function handleError({ error, event }) {
+/**
+ * Carries the browser's Django session to Django and back.
+ *
+ * Only requests to Django get the session cookie and CSRF token, so they never
+ * leak to other hosts. SvelteKit also sends the site's own address as Origin,
+ * which Django's CSRF check needs to find in CSRF_TRUSTED_ORIGINS.
+ * Whatever cookies Django sets (a new session on login, a
+ * rotated CSRF token, an emptied session on logout) are saved for the browser.
+ */
+export async function handleFetch({ request, fetch, event }) {
+  if (new URL(request.url).origin !== DJANGO_ORIGIN) {
+    return fetch(request);
+  }
 
-//   console.log("ERROR", error)
-//   return {
-//       message: 'Whoops!',
-//       // code: error?.code ?? 'UNKNOWN',
-//       error: error
-//   };
-// }
+  const cookie = djangoCookieHeader(event.cookies);
+  if (cookie) request.headers.set('cookie', cookie);
+  const csrftoken = event.cookies.get('csrftoken');
+  if (csrftoken) request.headers.set('X-CSRFToken', csrftoken);
+
+  const response = await fetch(request);
+
+  for (const header of response.headers.getSetCookie()) {
+    const [pair, ...attributes] = header.split(';');
+    const index = pair.indexOf('=');
+    const name = pair.slice(0, index).trim();
+    const value = pair.slice(index + 1).trim();
+    if (!DJANGO_COOKIES.includes(name)) continue;
+
+    const expired = !value || attributes.some((a) => a.trim().toLowerCase() === 'max-age=0');
+    if (expired) {
+      event.cookies.delete(name, { path: '/' });
+    } else {
+      setDjangoCookie(event.cookies, name, value);
+    }
+  }
+
+  // A 401 marked "Session" means Django has no valid session (it expired, or
+  // it was ended elsewhere). A wrong password is a 401 without the mark, and
+  // 403 means logged in but not allowed.
+  const sessionGone = response.status === 401 && response.headers.get('www-authenticate') === 'Session';
+  if (sessionGone && cookie.includes('sessionid=')) {
+    clearLogin(event);
+    addMessage(event.cookies, new Message({ message: "Your session expired. Please log in again." }));
+    throw redirect(303, `/login?redirectTo=${encodeURIComponent(event.url.pathname)}`);
+  }
+
+  return response;
+}

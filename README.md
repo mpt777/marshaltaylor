@@ -12,6 +12,13 @@ docker compose up --build
 - API: http://localhost:8000 (admin at `/admin/`; the dev entrypoint creates `admin` / `password`)
 - The debugger attaches on port 8001 (see `.vscode/launch.json`)
 
+## How login works
+
+Login uses Django sessions; there are no JWTs. The browser only ever talks to SvelteKit. SvelteKit keeps Django's `sessionid` and `csrftoken` in its own httpOnly cookies. `handleFetch` in `client/src/hooks.server.js` sends them to Django with each API call, along with the `X-CSRFToken` header, and saves any new values Django sends back.
+
+- SvelteKit sends the site's address as the `Origin` of these calls. It must be in `CSRF_TRUSTED_ORIGINS`, or a logged-in user's POSTs are refused.
+- When Django answers 401 because the session has ended, the user is logged out and sent to `/login`.
+
 ## First deploy
 
 1. Point DNS for `marshaltaylor.com`, `www.marshaltaylor.com` and `api.marshaltaylor.com` at the server, and install Docker on it.

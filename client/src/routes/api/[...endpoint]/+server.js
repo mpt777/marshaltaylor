@@ -1,22 +1,21 @@
-import { setAuthToken } from "$utils/auth";
-import { fail, redirect } from "@sveltejs/kit";
+import { DJANGO_ORIGIN } from "$utils/api";
 
-function replacePath(request, params, url) {
-  return `http://server:8000/api/${params.endpoint}?${url.searchParams.toString()}`
+// Passes browser requests under /api/ on to Django. handleFetch adds the
+// session; the session cookies themselves are kept from the browser.
+async function proxy({ request, params, url, fetch }) {
+  const response = await fetch(`${DJANGO_ORIGIN}/api/${params.endpoint}${url.search}`, {
+    method: request.method,
+    headers: { "Content-Type": request.headers.get("Content-Type") || "application/json" },
+    body: ["GET", "HEAD"].includes(request.method) ? undefined : await request.arrayBuffer(),
+  });
+
+  const headers = new Headers(response.headers);
+  headers.delete("set-cookie");
+  return new Response(response.body, { status: response.status, headers });
 }
 
-export async function GET({ request, params, url, fetch}) {
-  console.log(replacePath(request, params, url))
-  let x = await fetch(replacePath(request, params, url));
-  return x
-}
-
-export async function POST({ request, params, url, fetch}) {
-  let x = await fetch(replacePath(request, params, url));
-  return x
-}
-
-export async function DELETE({ request, params, url, fetch}) {
-  let x = await fetch(replacePath(request, params, url));
-  return x
-}
+export const GET = proxy;
+export const POST = proxy;
+export const PUT = proxy;
+export const PATCH = proxy;
+export const DELETE = proxy;

@@ -1,88 +1,52 @@
 import { fail, redirect } from "@sveltejs/kit";
-import { deleteAuthToken, deleteUser, setAuthToken, setUser } from "$utils/auth";
+import { clearLogin, setUser } from "$utils/auth";
 import { addMessage, Message } from "$scripts/message";
 import { papi } from "$utils/api"
 import { toJson } from "$utils/form";
 
-function tokenError(event, responseData) {
-    if (responseData?.code == "token_not_valid") {
-        addMessage(event.cookies, new Message({message: "Auth Error. We logged you out. Please login again"}));
-        logoutUser(event)
-        throw redirect(303, "/login")
-    }
+// Only same-site paths, so a crafted link can't send users elsewhere after login.
+function safeRedirect(event) {
+    const redirectTo = event.url.searchParams.get("redirectTo") || "/";
+    return redirectTo.startsWith("/") && !redirectTo.startsWith("//") ? redirectTo : "/";
 }
 
-export async function loginUser(event){
+// Django logs the user in and starts the session; handleFetch saves its cookies.
+async function startSession(event, endpoint, successMessage) {
     const data = toJson(await event.request.formData());
 
-    const response = await papi(event.fetch, "auth/login", {
+    const response = await papi(event.fetch, endpoint, {
         method: "POST",
-        headers:{
-            "Content-Type":"application/json"
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data)
     });
-    
-    // let body = await response.text()
-    // console.log(body)
-    // return fail(400, {message: body, level:"error"})
-    // console.log(await response.text())
-    // console.log(response)
-    let responseData = await response.json()
+    const responseData = await response.json();
 
-    tokenError(event, responseData);
-
-    if (response.ok){
-        setAuthToken(event.cookies, responseData.access)
-        setUser(event, responseData.user)
-    }
-    else {
-        return fail(400, {message: responseData?.message || responseData?.messages, errors: responseData?.errors, level:"error"})
+    if (!response.ok) {
+        return fail(400, {message: responseData?.message || responseData?.detail, errors: responseData?.errors, level: "error"});
     }
 
-    const redirectTo = event.url.searchParams.get("redirectTo") || "/";
-    if (redirectTo) {
-        addMessage(event.cookies, new Message({message: "Success in logging in!"}));
-        throw redirect(302,`/${redirectTo.slice(1)}`)
-    }
-    return {success: true, message: responseData.message, level:"success"};
+    setUser(event, responseData.user);
+    addMessage(event.cookies, new Message({message: successMessage}));
+    throw redirect(303, safeRedirect(event));
+}
+
+export async function loginUser(event) {
+    return startSession(event, "auth/login", "Success in logging in!");
 }
 
 export async function signupUser(event) {
-    const data = toJson(await event.request.formData());
-
-    const response = await papi(event.fetch, "auth/signup", {
-        method: "POST",
-        headers:{
-            "Content-Type":"application/json"
-        },
-        body: JSON.stringify(data)
-    });
-
-
-    let responseData = await response.json()
-
-    tokenError(event, responseData);
-
-
-    if (response.ok){
-        setAuthToken(event.cookies, responseData.access)
-        setUser(event, responseData.user)
-    }
-    else {
-        return fail(400, {message: responseData?.message, errors: responseData?.errors, level:"error"})
-    }
-
-    const redirectTo = event.url.searchParams.get("redirectTo") || "/";
-    if (redirectTo) {
-        addMessage(event.cookies, new Message({message: "Signed Up Successfully!"}));
-        throw redirect(302,`/${redirectTo.slice(1)}`)
-    }
-
-    return {success: true};
+    return startSession(event, "auth/signup", "Signed Up Successfully!");
 }
 
-export function logoutUser(event) {
-    deleteAuthToken(event.cookies);
-    deleteUser(event)
+export async function logoutUser(event) {
+    try {
+        // Ends the session on the server too, so the old cookie is useless.
+        const response = await papi(event.fetch, "auth/logout", { method: "POST" });
+        if (!response.ok) {
+            // The session is still live on the server; usually CSRF_TRUSTED_ORIGINS is missing the site.
+            console.error("Django logout failed:", response.status, await response.text());
+        }
+    } finally {
+        clearLogin(event);
+    }
 }
