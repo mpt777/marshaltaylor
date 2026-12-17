@@ -1,0 +1,27 @@
+/client/node_modules
+
+# Env files with secrets (the .example files are committed)
+/server/.env.prod*
+!/server/.env.prod*.example
+/client/.env.prod
+/server/db.sqlite3
+/server/staticfiles
+/server/mediafiles
+
+# Log files
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Editor directories and files
+.idea
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+*.tar
+__pycache__/
+*.pyc

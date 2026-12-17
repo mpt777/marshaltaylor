@@ -1,0 +1,38 @@
+FROM node:22-alpine AS builder
+WORKDIR /usr/src/app
+
+COPY package*.json ./
+RUN npm ci
+# RUN npm install
+
+COPY . .
+
+RUN npm run build
+# RUN npm prune --production
+
+##########################
+
+FROM node:22-alpine
+WORKDIR /usr/src/app
+COPY --from=builder /usr/src/app/build build/
+COPY --from=builder /usr/src/app/node_modules node_modules/
+COPY package*.json ./
+
+# RUN node -r dotenv/config
+
+# CMD ["node", "-r", "dotenv/config", "build"]
+# CMD ["npm", "run", "dev"]
+CMD ["node", "build"]
+
+# RUN node -r dotenv/config
+# RUN npm run build
+# CMD ["npm", "run", "start"]
+# CMD ["npm", "run", "dev"]
+
+# FROM node:22-alpine AS builder
+# WORKDIR /app
+# COPY package*.json ./
+# RUN npm ci
+# COPY . .
+# RUN npm run build
+# RUN npm prune --production

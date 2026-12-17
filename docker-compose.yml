@@ -1,0 +1,44 @@
+services:
+  server:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    command: python manage.py runserver 0.0.0.0:8000
+    volumes:
+      - ./server/:/usr/src/app/
+    ports:
+      - 8000:8000
+      - 8001:8001
+    env_file:
+      - ./server/.env.dev
+    depends_on:
+      - db
+
+  client:
+    image: marshaltaylor-client-dev
+    volumes:
+      - /usr/src/app/node_modules
+      - /usr/src/app/.svelte-kit
+      - ./client:/usr/src/app
+    build:
+      context: ./client
+      dockerfile: ./Dockerfile
+    environment:
+      NODE_ENV: development
+      NPM_CONFIG_UNSAFE_PERM: true
+    ports:
+      - 3000:3000
+    depends_on:
+      - server
+
+  db:
+    image: postgres:15
+    volumes:
+      - postgres_data:/var/lib/postgresql/data/
+    environment:
+      - POSTGRES_USER=marshaltaylor
+      - POSTGRES_PASSWORD=marshaltaylor
+      - POSTGRES_DB=marshaltaylor_dev
+
+volumes:
+  postgres_data:

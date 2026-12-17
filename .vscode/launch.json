@@ -1,0 +1,20 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run Django Debugger",
+      "type": "debugpy",
+      "request": "attach",
+      "pathMappings": [
+        {
+          "localRoot": "${workspaceFolder}/server",
+          "remoteRoot": "/usr/src/app"
+        }
+      ],
+      "connect": {
+        "port": 8001,
+        "host": "127.0.0.1",
+      }
+    } 
+  ]
+}
